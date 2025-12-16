@@ -1,0 +1,23 @@
+[Unit]
+Description=NVR System - Video Surveillance
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sandhanapandiyan
+WorkingDirectory=/home/sandhanapandiyan/Documents/nvr design
+ExecStart="/home/sandhanapandiyan/Documents/nvr design/venv/bin/python3" "/home/sandhanapandiyan/Documents/nvr design/app.py"
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# Environment
+Environment=PYTHONUNBUFFERED=1
+
+# Give the service time to start
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
