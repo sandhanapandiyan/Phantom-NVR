@@ -45,6 +45,18 @@ app = Flask(__name__)
 app.config['SECRET_KEY'] = 'nvr-secret-key-change-in-production'
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet')
 
+# Authentication Setup
+from flask_login import LoginManager, login_user, logout_user, login_required, current_user
+from auth_manager import User
+
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = 'login'
+
+@login_manager.user_loader
+def load_user(user_id):
+    return User.get(user_id)
+
 # Initialize DB first
 db_manager = DatabaseManager()
 
@@ -70,12 +82,39 @@ RECORDINGS_PATH.mkdir(exist_ok=True)
 EXPORTS_PATH.mkdir(exist_ok=True)
 
 
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    from flask import flash, redirect, url_for
+    if request.method == 'POST':
+        username = request.form.get('username')
+        password = request.form.get('password')
+        
+        user = User.get_by_username(username)
+        if user and user.check_password(password):
+            login_user(user)
+            logger.info(f"User {username} logged in")
+            return redirect(url_for('index'))
+        else:
+            flash('Invalid username or password')
+            logger.warning(f"Failed login attempt for {username}")
+            
+    return render_template('login.html')
+
+@app.route('/logout')
+@login_required
+def logout():
+    from flask import redirect, url_for
+    logout_user()
+    return redirect(url_for('login'))
+
 @app.route('/')
+@login_required
 def index():
     """Main dashboard"""
     return render_template('index.html')
 
 @app.route('/api/cameras', methods=['GET'])
+@login_required
 @log_execution_time
 def get_cameras():
     """Get all configured cameras"""
@@ -84,6 +123,7 @@ def get_cameras():
     return jsonify(cameras)
 
 @app.route('/api/cameras', methods=['POST'])
+@login_required
 @log_execution_time
 def add_camera():
     """Add a new camera"""
@@ -130,6 +170,7 @@ def add_camera():
 
 
 @app.route('/api/cameras/<camera_id>', methods=['DELETE'])
+@login_required
 @log_execution_time
 def delete_camera(camera_id):
     """Delete a camera"""
@@ -169,6 +210,7 @@ def delete_camera(camera_id):
 
 
 @app.route('/api/cameras/<camera_id>/start-stream', methods=['POST'])
+@login_required
 @log_execution_time
 def start_stream(camera_id):
     """Start streaming from a camera"""
@@ -194,6 +236,7 @@ def start_stream(camera_id):
 
 
 @app.route('/api/cameras/<camera_id>/stop-stream', methods=['POST'])
+@login_required
 @log_execution_time
 def stop_stream(camera_id):
     """Stop streaming from a camera"""
@@ -209,6 +252,7 @@ def stop_stream(camera_id):
 
 
 @app.route('/api/cameras/<camera_id>/start-recording', methods=['POST'])
+@login_required
 @log_execution_time
 def start_recording(camera_id):
     """Start recording from a camera"""
@@ -234,6 +278,7 @@ def start_recording(camera_id):
 
 
 @app.route('/api/cameras/<camera_id>/stop-recording', methods=['POST'])
+@login_required
 @log_execution_time
 def stop_recording_endpoint(camera_id):
     """Stop recording from a camera"""
@@ -249,6 +294,7 @@ def stop_recording_endpoint(camera_id):
 
 
 @app.route('/api/recordings/<camera_id>')
+@login_required
 @log_execution_time
 def get_recordings(camera_id):
     """Get all recordings for a camera"""
@@ -256,6 +302,7 @@ def get_recordings(camera_id):
     return jsonify(recordings)
 
 @app.route('/api/timeline/<camera_id>')
+@login_required
 @log_execution_time
 def get_timeline(camera_id):
     """Get timeline data for a camera"""
@@ -264,6 +311,7 @@ def get_timeline(camera_id):
     return jsonify(timeline_data)
 
 @app.route('/api/recordings/available-dates/<camera_id>')
+@login_required
 @log_execution_time
 def get_available_recording_dates(camera_id):
     """Get all available dates with recordings for a camera"""
@@ -297,6 +345,7 @@ def get_available_recording_dates(camera_id):
         return jsonify({'dates': [], 'error': str(e)}), 500
 
 @app.route('/api/playback/<camera_id>/<recording_id>')
+@login_required
 def playback_video(camera_id, recording_id):
     """Stream a recorded video for playback"""
     video_path = RECORDINGS_PATH / camera_id / f"{recording_id}.mp4"
@@ -307,6 +356,7 @@ def playback_video(camera_id, recording_id):
     return send_file(str(video_path), mimetype='video/mp4')
 
 @app.route('/api/export/<camera_id>', methods=['POST'])
+@login_required
 @log_execution_time
 def export_video(camera_id):
     """Export video segment"""
@@ -342,6 +392,7 @@ def export_video(camera_id):
         return jsonify({'success': False, 'error': f'Export failed: {str(e)}'}), 500
 
 @app.route('/api/quick-export/<camera_id>', methods=['POST'])
+@login_required
 @log_execution_time
 def quick_export_video(camera_id):
     """Quick export - download merged video segments as single file"""
@@ -498,6 +549,7 @@ def quick_export_video(camera_id):
                 logger.warning(f"Failed to cleanup concat file: {e}")
 
 @app.route('/api/validate-camera', methods=['POST'])
+@login_required
 def validate_camera():
     data = request.json
     rtsp_url = data.get('rtsp_url')
@@ -513,6 +565,7 @@ def validate_camera():
         return jsonify({'success': False, 'error': result})
 
 @app.route('/api/exports')
+@login_required
 @log_execution_time
 def list_exports():
     """List all exported video files"""
@@ -534,6 +587,7 @@ def list_exports():
         return jsonify({'exports': [], 'error': str(e)}), 500
 
 @app.route('/api/download/<filename>')
+@login_required
 def download_export(filename):
     """Download exported video"""
     file_path = EXPORTS_PATH / filename
@@ -544,6 +598,7 @@ def download_export(filename):
     return send_file(str(file_path), as_attachment=True)
 
 @app.route('/api/failsafe-status', methods=['GET'])
+@login_required
 @log_execution_time
 def get_failsafe_status():
     """Get failsafe monitor status"""
@@ -555,12 +610,14 @@ def get_failsafe_status():
         return jsonify({'error': str(e)}), 500
 
 @app.route('/api/settings', methods=['GET'])
+@login_required
 def get_settings():
     """Get current settings"""
     settings = db_manager.get_settings()
     return jsonify(settings)
 
 @app.route('/api/settings', methods=['POST'])
+@login_required
 @log_execution_time
 def update_settings():
     """Update settings"""
@@ -593,43 +650,70 @@ def update_settings():
         logger.error(f"Error updating settings: {e}")
         return jsonify({'success': False, 'error': str(e)}), 500
 
+
+# Pre-generate offline placeholder to save CPU
+offline_placeholder = None
+
+def get_offline_placeholder():
+    global offline_placeholder
+    if offline_placeholder is None:
+        import numpy as np
+        placeholder = np.zeros((720, 1280, 3), dtype=np.uint8)
+        # Add text indicating camera is offline
+        cv2.putText(placeholder, 'Camera Offline', (440, 360), 
+                   cv2.FONT_HERSHEY_SIMPLEX, 2, (100, 100, 100), 3)
+        cv2.putText(placeholder, 'Connecting...', (480, 420), 
+                   cv2.FONT_HERSHEY_SIMPLEX, 1, (80, 80, 80), 2)
+        ret, buffer = cv2.imencode('.jpg', placeholder, [cv2.IMWRITE_JPEG_QUALITY, 60])
+        if ret:
+            offline_placeholder = (b'--frame\r\n'
+                                   b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
+    return offline_placeholder
+
 @app.route('/stream/<camera_id>')
+@login_required
 def video_stream(camera_id):
     """Live video stream endpoint with timeout"""
+    
+    # Check if camera is connected/has frames first
+    # We try to wait briefly for a frame if one isn't immediately available
+    frame = camera_manager.get_frame(camera_id)
+    if frame is None:
+        # Wait up to 2 seconds for a frame (helps during startup)
+        for _ in range(20):
+            time.sleep(0.1)
+            frame = camera_manager.get_frame(camera_id)
+            if frame is not None:
+                break
+    
+    # If still no frame, return error so frontend handles it
+    if frame is None:
+        return Response("Camera offline or not ready", status=503)
+
     def generate():
         no_frame_count = 0
-        max_no_frames = 30  # About 1 second with 0.033s delay
         
         while True:
             frame = camera_manager.get_frame(camera_id)
             if frame is not None:
                 no_frame_count = 0
-                ret, buffer = cv2.imencode('.jpg', frame)
+                # Use slightly lower JPEG quality for live stream to save bandwidth/CPU
+                ret, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
                 if ret:
                     yield (b'--frame\r\n'
                            b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
             else:
                 no_frame_count += 1
-                # If no frames for too long, return a placeholder frame or break
-                if no_frame_count >= max_no_frames:
-                    # Create an "offline" placeholder image
-                    import numpy as np
-                    placeholder = np.zeros((720, 1280, 3), dtype=np.uint8)
-                    # Add text indicating camera is offline
-                    cv2.putText(placeholder, 'Camera Offline', (440, 360), 
-                               cv2.FONT_HERSHEY_SIMPLEX, 2, (100, 100, 100), 3)
-                    cv2.putText(placeholder, 'Connecting...', (480, 420), 
-                               cv2.FONT_HERSHEY_SIMPLEX, 1, (80, 80, 80), 2)
-                    ret, buffer = cv2.imencode('.jpg', placeholder)
-                    if ret:
-                        yield (b'--frame\r\n'
-                               b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
-                    no_frame_count = 0  # Reset counter
-            time.sleep(0.033)  # ~30 fps
+                # If no frames for 5 seconds, close stream
+                if no_frame_count >= 125: # 125 * 0.04s = 5s
+                    break
+            
+            time.sleep(0.04)  # Cap at ~25 fps to reduce CPU load
     
     return Response(generate(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
 @app.route('/api/cameras/<camera_id>/status')
+@login_required
 def get_camera_status(camera_id):
     """Get the connection status of a camera"""
     status = camera_manager.get_connection_status(camera_id)
@@ -727,8 +811,8 @@ if __name__ == '__main__':
     logger.info(f"Recordings Path: {RECORDINGS_PATH.absolute()}")
     logger.info(f"Exports Path: {EXPORTS_PATH.absolute()}")
     
-    # Start auto-startup of cameras
-    auto_start_cameras()
+    # Start auto-startup of cameras in a separate thread to not block server start
+    threading.Thread(target=auto_start_cameras, daemon=True).start()
     
     # Start failsafe monitoring system
     logger.info("Starting Failsafe Monitor...")

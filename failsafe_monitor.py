@@ -132,10 +132,21 @@ class FailsafeMonitor:
                 try:
                     # Check if stream is running
                     is_running = self.camera_manager.running.get(camera_id, False)
+                    status = self.camera_manager.get_connection_status(camera_id)
                     has_frame = camera_id in self.camera_manager.frames
                     
-                    if not is_running or not has_frame:
-                        logger.warning(f"⚠️ STREAM DEAD: {camera_id} (running={is_running}, has_frame={has_frame}) - attempting recovery")
+                    # If manually stopped, don't recover
+                    if not is_running:
+                        continue
+                        
+                    # If currently connecting, give it time
+                    if status == 'connecting':
+                        # Optional: Could add timeout check here if connecting for too long
+                        continue
+                    
+                    # If supposed to be running but disconnected or no frames
+                    if status == 'disconnected' or not has_frame:
+                        logger.warning(f"⚠️ STREAM DEAD: {camera_id} (status={status}, has_frame={has_frame}) - attempting recovery")
                         self._recover_camera_stream(camera_id, camera)
                 
                 except Exception as e:
@@ -202,13 +213,20 @@ class FailsafeMonitor:
                     # Check if last recording is recent
                     recordings_path = Path(f'./recordings/{camera_id}')
                     if recordings_path.exists():
-                        # Get last modified time of camera directory
-                        last_modified = datetime.fromtimestamp(recordings_path.stat().st_mtime)
-                        age = datetime.now() - last_modified
-                        
-                        if age > stale_threshold:
-                            logger.warning(f"⚠️ STALE RECORDING: {camera_id} - last update {age.total_seconds():.0f}s ago")
-                            self._recover_recording(camera_id, camera)
+                        # Find latest mp4 file
+                        files = list(recordings_path.glob('*.mp4'))
+                        if files:
+                            latest_file = max(files, key=lambda f: f.stat().st_mtime)
+                            last_modified = datetime.fromtimestamp(latest_file.stat().st_mtime)
+                            age = datetime.now() - last_modified
+                            
+                            if age > stale_threshold:
+                                logger.warning(f"⚠️ STALE RECORDING: {camera_id} - last update {age.total_seconds():.0f}s ago")
+                                self._recover_recording(camera_id, camera)
+                        else:
+                            # No files yet? If it's been running for a while, this is suspicious
+                            pass
+
                 
                 except Exception as e:
                     logger.error(f"Error checking recording for {camera_id}: {e}")

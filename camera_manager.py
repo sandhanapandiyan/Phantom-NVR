@@ -8,6 +8,7 @@ import time
 from collections import defaultdict
 import subprocess
 import numpy as np
+import os
 
 # Import Logger
 try:
@@ -30,10 +31,13 @@ class CameraManager:
         
     def start_stream(self, camera_id, rtsp_url):
         """Start streaming from a camera"""
-        if camera_id in self.running and self.running[camera_id]:
+        if self.running.get(camera_id, False):
+            logger.info(f"Stream already running for {camera_id}")
             return True
         
         self.running[camera_id] = True
+        self.connection_status[camera_id] = 'connecting'
+        
         thread = threading.Thread(
             target=self._stream_worker,
             args=(camera_id, rtsp_url),
@@ -49,15 +53,14 @@ class CameraManager:
         """
         try:
             logger.info(f"Validating stream: {rtsp_url}")
-            # Open stream with limited timeout (requires environment var or specific build headers for some backends,
-            # but standard open is usually okay if we check isOpened immediately)
-            # For ffmpeg backend in cv2 (standard), we can't easily set open timeout through python api except via env string sometimes.
-            # We will try to open and read one frame.
+            # Open stream with limited timeout using FFmpeg options
+            # This prevents the UI from freezing when validating a bad URL
+            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000" # 5s timeout
             
-            cap = cv2.VideoCapture(rtsp_url)
+            cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
             
             # Set a rough timeout logic using property if possible (not always supported)
-            # cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000) 
+            cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000) 
             
             if not cap.isOpened():
                 return False, "Could not open stream. Check URL or network."
@@ -108,12 +111,17 @@ class CameraManager:
                 self.connection_status[camera_id] = 'connecting'
                 
                 # Use FFmpeg for better RTSP handling with timeout
+                # Set specific FFmpeg options for low latency and timeout
+                os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000" # 5s timeout
+                
+                # API Preference: CAP_FFMPEG is usually default but explicit is good
                 cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
                 
-                # Set timeouts to prevent indefinite blocking
-                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # Minimize latency
-                cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000)  # 10 second connection timeout
-                cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10000)  # 10 second read timeout
+                # Set timeouts and buffer size - TRY TO ENFORCE TIMEOUT
+                cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                # These might work on some backends
+                cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000)
+                cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000)
                 
                 if not cap.isOpened():
                     logger.warning(f"Failed to open stream for {camera_id}, retrying in {retry_delay}s...")
@@ -139,18 +147,30 @@ class CameraManager:
                 self.streams[camera_id] = cap
                 
                 # Store first successful frame
+                # Limit max resolution to 1280x720 to save CPU
+                height, width = test_frame.shape[:2]
+                target_width, target_height = 1280, 720
+                needs_resize = (width > target_width) or (height > target_height)
+                
                 with self.locks[camera_id]:
-                    resized_frame = cv2.resize(test_frame, (1280, 720))
-                    self.frames[camera_id] = resized_frame.copy()
+                    if needs_resize:
+                        self.frames[camera_id] = cv2.resize(test_frame, (target_width, target_height)).copy()
+                    else:
+                        self.frames[camera_id] = test_frame.copy()
                 
                 consecutive_errors = 0
+                skip_counter = 0
+                
                 while self.running.get(camera_id, False):
+                    # To save CPU, we can optionally limit FPS reading if camera pushes 30/60fps
+                    # but cap.read() blocks until frame available.
+                    
                     ret, frame = cap.read()
                     
                     if not ret:
                         consecutive_errors += 1
-                        if consecutive_errors >= 5:
-                            logger.warning(f"Lost connection to camera {camera_id}, reconnecting...")
+                        if consecutive_errors >= 10: # Allow some dropped frames
+                            logger.warning(f"Lost connection to camera {camera_id} (read failed), reconnecting...")
                             self.connection_status[camera_id] = 'disconnected'
                             break
                         time.sleep(0.1)
@@ -158,14 +178,16 @@ class CameraManager:
                     
                     consecutive_errors = 0
                     
-                    # Balanced Quality Mode: 720p @ 15fps
-                    # Good balance between quality and CPU usage for Pi
-                    frame = cv2.resize(frame, (1280, 720))
+                    # Optimization: Only resize if source is too large
+                    # If source is <= 720p, just pass it through
+                    if needs_resize:
+                         frame = cv2.resize(frame, (target_width, target_height))
                     
                     with self.locks[camera_id]:
                         self.frames[camera_id] = frame.copy()
                     
-                    time.sleep(0.066)  # ~15 fps - smooth video, moderate CPU
+                    # Limit processing rate slightly to save CPU if camera is high FPS
+                    time.sleep(0.01)
                 
                 cap.release()
                 

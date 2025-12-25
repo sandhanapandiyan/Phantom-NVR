@@ -196,6 +196,19 @@ class NVRApp {
                 }
             });
         }
+
+        // Playback Speed Controls
+        document.querySelectorAll('.speed-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const speed = parseFloat(e.target.dataset.speed);
+                if (videoPlayer) {
+                    videoPlayer.playbackRate = speed;
+                    // Update active state
+                    document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
+                    e.target.classList.add('active');
+                }
+            });
+        });
     }
 
     initTimePickerUI() {
@@ -967,11 +980,9 @@ class NVRApp {
             card.className = 'camera-card';
             card.dataset.cameraId = camera.id;
             card.innerHTML = `
-                <div class="camera-video" style="position: relative; width: 100%; aspect-ratio: 16/9; background: #111; overflow: hidden; cursor: pointer;">
+                <div class="camera-video">
                     <img src="/stream/${camera.id}" 
                          alt="${camera.name}"
-                         style="width: 100%; height: 100%; object-fit: cover; object-position: center; transition: filter 0.3s ease;"
-                         loading="lazy"
                          class="camera-stream-img">
                     <div class="camera-offline-overlay" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; background: #111; color: #666;">
                         <div style="font-size: 48px; margin-bottom: 16px;">📷</div>
@@ -991,17 +1002,19 @@ class NVRApp {
                     </div>
                 </div>
                 
-                <div style="padding: 1rem; border-top: 1px solid var(--border-color);">
-                    <div style="font-weight: 600; font-size: 1rem; margin-bottom: 0.75rem; word-break: break-word;">${camera.name}</div>
+                </div>
+                
+                <div class="camera-footer">
+                    <div class="camera-name">${camera.name}</div>
                     
-                    <div style="display: flex; gap: 1rem; font-size: 12px; color: var(--text-secondary);">
-                        <div class="streaming-status" style="display: flex; align-items: center; gap: 4px;">
-                            <span class="status-dot" style="width: 6px; height: 6px; border-radius: 50%; background: ${camera.streaming ? 'var(--success-color)' : '#666'};"></span>
+                    <div class="camera-status-row">
+                        <div class="streaming-status">
+                            <span class="status-dot" style="background: ${camera.streaming ? 'var(--success-color)' : '#666'};"></span>
                             <span class="status-text">${camera.streaming ? 'Streaming' : 'Connecting...'}</span>
                         </div>
-                        <div style="display: flex; align-items: center; gap: 4px;">
-                            <span style="width: 6px; height: 6px; border-radius: 50%; background: ${camera.recording ? 'var(--danger-color)' : '#666'};"></span>
-                            ${camera.recording ? 'Recording' : 'Idle'}
+                        <div class="recording-status">
+                            <span class="status-dot" style="background: ${camera.recording ? 'var(--danger-color)' : '#666'};"></span>
+                            <span>${camera.recording ? 'Recording' : 'Idle'}</span>
                         </div>
                     </div>
                 </div>

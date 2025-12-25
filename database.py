@@ -65,6 +65,15 @@ class DatabaseManager:
                 FOREIGN KEY(camera_id) REFERENCES cameras(id)
             )
         ''')
+
+        # Users table
+        c.execute('''
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                username TEXT UNIQUE NOT NULL,
+                password TEXT NOT NULL
+            )
+        ''')
         
         # Index for faster queries
         c.execute('CREATE INDEX IF NOT EXISTS idx_recordings_camera_date ON recordings (camera_id, start_time)')
@@ -82,6 +91,14 @@ class DatabaseManager:
             }
             for k, v in default_settings.items():
                 c.execute('INSERT INTO settings (key, value) VALUES (?, ?)', (k, v))
+        
+        # Create default admin user if not exists
+        c.execute('SELECT count(*) FROM users')
+        if c.fetchone()[0] == 0:
+            from werkzeug.security import generate_password_hash
+            default_pass = generate_password_hash('admin')
+            c.execute('INSERT INTO users (id, username, password) VALUES (?, ?, ?)', 
+                     ('1', 'admin', default_pass))
         
         conn.commit()
         conn.close()
@@ -249,3 +266,21 @@ class DatabaseManager:
         c.execute('DELETE FROM recordings WHERE filename = ?', (filename,))
         conn.commit()
         conn.close()
+
+    # --- User Operations ---
+    def get_user_by_id(self, user_id):
+        conn = self._get_connection()
+        c = conn.cursor()
+        c.execute('SELECT * FROM users WHERE id = ?', (user_id,))
+        row = c.fetchone()
+        conn.close()
+        return dict(row) if row else None
+
+    def get_user_by_username(self, username):
+        conn = self._get_connection()
+        c = conn.cursor()
+        c.execute('SELECT * FROM users WHERE username = ?', (username,))
+        row = c.fetchone()
+        conn.close()
+        return dict(row) if row else None
+

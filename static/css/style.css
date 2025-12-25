@@ -217,18 +217,52 @@ body {
 
 .main-content {
     flex: 1;
-    overflow-y: auto;
+    overflow: hidden;
+    /* Disable global scroll to handle per-view */
     background: var(--bg-primary);
+    display: flex;
+    flex-direction: column;
 }
 
 .view-section {
-    display: none !important;
-    padding: var(--spacing-2xl);
+    display: block;
+    padding: var(--spacing-xl);
+    flex: 1;
+    overflow-y: auto;
+    /* Allow individual views to scroll */
     animation: fadeIn var(--transition-base);
 }
 
+/* Live View Specifics - Fit Screen, No Scroll */
+#live-view {
+    padding: var(--spacing-md);
+    /* Compact padding */
+    overflow: hidden;
+    /* Force fit */
+    display: flex;
+    flex-direction: column;
+}
+
+#live-view .section-header {
+    flex: 0 0 auto;
+    margin-bottom: var(--spacing-md);
+}
+
+#live-view .camera-grid {
+    flex: 1;
+    height: 0;
+    /* Flex height trick */
+    min-height: 0;
+    overflow-y: auto;
+    /* Only scroll if Auto layout overflows */
+}
+
 .view-section.active {
-    display: block !important;
+    display: block;
+}
+
+#live-view.active {
+    display: flex !important;
 }
 
 /* Playback view needs flex display when active */
@@ -356,8 +390,10 @@ body {
 
 .camera-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(450px, 1fr));
-    gap: var(--spacing-xl);
+    /* Responsive grid: columns expand to fit space, min 400px per card */
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    gap: var(--spacing-lg);
+    padding-bottom: var(--spacing-xl);
 }
 
 /* Layout Controls */
@@ -399,60 +435,227 @@ body {
     border-color: var(--primary-color);
 }
 
-/* Grid Layouts */
+/* ===================================
+   Auto Layout - Shrink-Wrap Strategy
+   =================================== */
+.camera-grid[data-layout="auto"] {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: var(--spacing-lg);
+    height: 100%;
+    overflow-y: auto;
+}
+
+.camera-grid[data-layout="auto"] .camera-card {
+    width: auto;
+    max-width: 100%;
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    position: relative;
+    /* Essential for overlay footer */
+}
+
+/* Auto Mode: Overlay Footer */
+.camera-grid[data-layout="auto"] .camera-footer {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.5) 60%, transparent 100%);
+    padding: var(--spacing-md) var(--spacing-md) var(--spacing-sm);
+    color: white;
+    border: none;
+    z-index: 10;
+    pointer-events: none;
+    /* Let clicks pass through to video */
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.camera-grid[data-layout="auto"] .camera-name {
+    font-size: 1.1rem;
+    color: #fff;
+    margin-bottom: 4px;
+}
+
+.camera-grid[data-layout="auto"] .status-text,
+.camera-grid[data-layout="auto"] .camera-status-row {
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.camera-grid[data-layout="auto"] .camera-stream-img {
+    height: 80vh;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+    display: block;
+    /* Essential to remove bottom gap */
+}
+
+.camera-grid[data-layout="auto"] .camera-info {
+    display: none;
+    /* Hide legacy info if present */
+}
+
+/* ===================================
+   Standard Footer Styles (Fixed Grid)
+   =================================== */
+.camera-footer {
+    padding: var(--spacing-md);
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+}
+
+.camera-name {
+    font-weight: 600;
+    font-size: 1rem;
+    margin-bottom: 0.5rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.camera-status-row {
+    display: flex;
+    gap: var(--spacing-md);
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+}
+
+.status-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-right: 6px;
+}
+
+.streaming-status,
+.recording-status {
+    display: flex;
+    align-items: center;
+}
+
+/* ===================================
+   Grid Layouts - Fixed Mode
+   =================================== */
+/* Grid Layouts - Fixed Mode (No Scroll) */
+.camera-grid[data-layout="1x1"],
+.camera-grid[data-layout="2x2"],
+.camera-grid[data-layout="3x3"],
+.camera-grid[data-layout="4x4"] {
+    overflow: hidden;
+    grid-auto-rows: 1fr;
+    padding-bottom: 0;
+}
+
 .camera-grid[data-layout="1x1"] {
     grid-template-columns: 1fr;
+    grid-template-rows: 1fr;
 }
 
 .camera-grid[data-layout="2x2"] {
     grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(2, 1fr);
 }
 
 .camera-grid[data-layout="3x3"] {
     grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
 }
 
 .camera-grid[data-layout="4x4"] {
     grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(4, 1fr);
 }
 
-.camera-grid[data-layout="1x1"] .camera-card {
-    max-width: 100%;
-}
-
-.camera-grid[data-layout="2x2"] .camera-card,
-.camera-grid[data-layout="3x3"] .camera-card,
-.camera-grid[data-layout="4x4"] .camera-card {
-    max-width: 100%;
-}
-
-.camera-card {
+/* Adapt Camera Card for Grid Fit */
+.camera-grid[data-layout] .camera-card {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-lg);
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
-    border-radius: var(--radius-xl);
     overflow: hidden;
+    position: relative;
     box-shadow: var(--shadow-md);
     transition: all var(--transition-base);
 }
 
-.camera-card:hover {
-    transform: translateY(-4px);
+.camera-grid[data-layout] .camera-card:hover {
+    transform: translateY(-2px);
     box-shadow: var(--shadow-xl);
     border-color: var(--border-hover);
 }
 
+/* Video Container - No fixed aspect ratio, adapts to image */
 .camera-video {
     width: 100%;
-    aspect-ratio: 16/9;
-    background: #000;
     position: relative;
+    background: #000;
     overflow: hidden;
+    cursor: pointer;
+    /* Minimize height to 0 so it grows with img, or use min-height for safety */
+    min-height: 200px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
-.camera-video img {
+/* The Image - The key to "No Black Bars" */
+.camera-stream-img {
     width: 100%;
+    height: auto;
+    /* Let height be defined by aspect ratio */
+    display: block;
+    /* Removes bottom whitespace */
+    object-fit: contain;
+    /* Ensure full image is visible */
+    max-height: 85vh;
+    /* Prevent it from being taller than screen */
+}
+
+/* Fixed Layout Overrides - For fixed grids (2x2 etc), we fill the cell. */
+.camera-grid[data-layout^="1x"] .camera-video,
+.camera-grid[data-layout^="2x"] .camera-video,
+.camera-grid[data-layout^="3x"] .camera-video,
+.camera-grid[data-layout^="4x"] .camera-video {
     height: 100%;
-    object-fit: cover;
+    flex: 1;
+}
+
+.camera-grid[data-layout^="1x"] .camera-stream-img,
+.camera-grid[data-layout^="2x"] .camera-stream-img,
+.camera-grid[data-layout^="3x"] .camera-stream-img,
+.camera-grid[data-layout^="4x"] .camera-stream-img {
+    height: 100%;
+    width: 100%;
+    object-fit: contain;
+}
+
+/* Adapt Camera Card for Grid Fit */
+/* Camera Info in Grid */
+.camera-grid[data-layout] .camera-info {
+    flex: 0 0 auto;
+    padding: var(--spacing-sm) var(--spacing-md);
+}
+
+.camera-grid[data-layout] .camera-name {
+    margin-bottom: 0;
+    font-size: 0.95rem;
+}
+
+/* Hide URL and Buttons in dense grids to save space */
+.camera-grid[data-layout="3x3"] .camera-url,
+.camera-grid[data-layout="3x3"] .camera-actions,
+.camera-grid[data-layout="4x4"] .camera-info {
+    display: none;
 }
 
 .camera-card-overlay {
@@ -663,6 +866,46 @@ body.camera-maximized-view {
 
 .video-player-wrapper .video-overlay.hidden {
     display: none;
+}
+
+/* Speed Controls Overlay */
+.speed-controls {
+    position: absolute;
+    bottom: 40px;
+    /* Above potential custom controls */
+    right: 16px;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(4px);
+    border-radius: var(--radius-md);
+    padding: 4px;
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.3s;
+}
+
+.video-player-wrapper:hover .speed-controls {
+    opacity: 1;
+}
+
+.speed-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: white;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.speed-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.speed-btn.active {
+    background: var(--primary-color);
+    box-shadow: 0 0 8px rgba(102, 126, 234, 0.4);
 }
 
 /* Controls panel on the right */
